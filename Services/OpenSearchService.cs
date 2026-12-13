@@ -110,7 +110,8 @@ namespace NetworkMonitor.Search.Services
                 new DocumentIndexingStrategy(),
                 new SecurityBookIndexingStrategy(mlParams.OpenSearchEnableAltQuestionFields),
                 new QuantumBookIndexingStrategy(),
-                new BlogIndexingStrategy()
+                new BlogIndexingStrategy(),
+                new ContentIndexingStrategy()
             };
 
             _openSearchHelper = new OpenSearchHelper(
