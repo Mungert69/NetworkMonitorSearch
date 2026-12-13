@@ -27,6 +27,14 @@ The configured default index is supplied by `MLParams`; it need not be one of th
 
 Indexing derives an effective `padToTokens` from all strategy-selected text fields, clamped to configured minimum and maximum caps. It persists the result as `index_config/{index}_padtokens.json` in `DataDir`; later queries reuse it.
 
+### FAQ index source
+
+The `documents` index is populated from `data/documents/faq.json`. The website
+owns the FAQ content and generates `dist/faq.json` during its build. Use the
+`FreeNetworkMonitor` sync scripts to compare or replace the search copy, then
+run the admin `reindex-faq` command. That command rebuilds only `documents`, not
+the book, MITRE or blog indexes.
+
 ## Searching
 
 Normal searches generate an embedding and use the strategy's vector field. For index names configured in `OpenSearchHybridIndices`, the helper can instead combine lexical and vector candidates with reciprocal-rank fusion (RRF), controlled by hybrid candidate, minimum-candidate, RRF-K, and field-weight settings.

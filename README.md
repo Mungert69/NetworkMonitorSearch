@@ -38,6 +38,30 @@ The service initializes its RabbitMQ connection, OpenSearch integration, and mes
 
 The exact request and response DTOs are defined in the shared `NetworkMonitorLib` project. See the [Wiki's RabbitMQ contract](https://github.com/Mungert69/NetworkMonitorSearch/wiki/RabbitMQ-Contract) before integrating a caller.
 
+### FAQ index source
+
+The `documents` index is populated from `data/documents/faq.json` in the search
+data directory. The website is the source of truth: its build generates
+`dist/faq.json` from the site FAQ catalog.
+
+Do not edit the search copy by hand. From the `FreeNetworkMonitor` checkout:
+
+```bash
+npm run build
+npm run check:faq-search   # compare website FAQ with the search copy
+npm run sync:faq-search    # replace the search copy when out of sync
+```
+
+Then rebuild only the FAQ index with the admin CLI:
+
+```bash
+dotnet NetworkMonitorAdmin.dll reindex-faq
+```
+
+`reindex-faq` publishes a `documents` full rebuild using
+`/app/data/documents/faq.json`. It does not touch the book, MITRE or blog
+indexes. A full `create-all-index` is not needed for FAQ changes.
+
 ## Getting started
 
 ### Prerequisites
