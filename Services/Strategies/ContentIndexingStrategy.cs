@@ -123,6 +123,7 @@ public sealed class ContentIndexingStrategy : IndexingStrategyBase<ContentRecord
         return new
         {
             id = record.Id,
+            doc_id = record.Id,
             record_type = record.RecordType,
             type = record.Type,
             title = record.Title,
@@ -216,6 +217,7 @@ public sealed class ContentIndexingStrategy : IndexingStrategyBase<ContentRecord
   ""mappings"": {{
     ""properties"": {{
       ""id"": {{ ""type"": ""keyword"" }},
+      ""doc_id"": {{ ""type"": ""keyword"" }},
       ""record_type"": {{ ""type"": ""keyword"" }},
       ""type"": {{ ""type"": ""keyword"" }},
       ""title"": {{ ""type"": ""text"" }},
