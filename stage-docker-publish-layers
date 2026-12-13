@@ -29,6 +29,19 @@ move_root_matches "$LAYERS_DIR/dependencies" "$LAYERS_DIR/application" "${APP_NA
 move_root_matches "$LAYERS_DIR/dependencies" "$LAYERS_DIR/application" 'appsettings*.json'
 move_root_matches "$LAYERS_DIR/dependencies" "$LAYERS_DIR/networkmonitordata" 'NetworkMonitorData*'
 move_root_matches "$LAYERS_DIR/dependencies" "$LAYERS_DIR/networkmonitor" 'NetworkMonitor.*'
+
+# The live deployment uses EmbeddingProvider=api, so the ONNX model weights are
+# not used. Keep the tokenizer/config files (AutoTokenizer still needs them) but
+# exclude the large model.onnx files by default. Set INCLUDE_EMBEDDING_MODEL=true
+# for a local ONNX embedding build.
+INCLUDE_EMBEDDING_MODEL=${INCLUDE_EMBEDDING_MODEL:-false}
+if [ "$INCLUDE_EMBEDDING_MODEL" = "true" ]; then
+  echo "Including ONNX embedding model weights (INCLUDE_EMBEDDING_MODEL=true)."
+else
+  find "$LAYERS_DIR/content" -type f -name 'model.onnx' -print -delete
+  echo "Excluded ONNX embedding model weights; tokenizer/config files retained."
+fi
+
 echo "Docker publish layers staged for $APP_NAME."
 du -sh "$LAYERS_DIR/native" "$LAYERS_DIR/dependencies" "$LAYERS_DIR/networkmonitor" \
   "$LAYERS_DIR/networkmonitordata" "$LAYERS_DIR/content" "$LAYERS_DIR/application"

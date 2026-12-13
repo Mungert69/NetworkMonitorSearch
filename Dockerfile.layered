@@ -37,8 +37,9 @@ RUN set -eux; \
 RUN groupadd --gid 1654 nmgroup \
  && useradd --uid 1654 --gid nmgroup --create-home --shell /usr/sbin/nologin nmuser
 
-# Search model and content assets are large and rarely change.  Copy them before
-# dependency payloads so a package change cannot invalidate this 1.2 GB layer.
+# Search tokenizer/content assets and dependency payloads. The ONNX model
+# weights are excluded by default for the API embedding provider; set
+# INCLUDE_EMBEDDING_MODEL=true for a local ONNX build.
 COPY --link --chown=1654:1654 layers/${TARGETARCH}/content/ ./
 COPY --link --chown=1654:1654 layers/${TARGETARCH}/native/ ./
 COPY --link --chown=1654:1654 layers/${TARGETARCH}/dependencies/ ./

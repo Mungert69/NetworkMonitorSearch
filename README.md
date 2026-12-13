@@ -99,8 +99,17 @@ Configuration is loaded from `appsettings.json` and environment variables, with 
 The project is configured to publish OCI containers for Linux x64 and arm64.
 
 ```bash
-./build-run      # Release image
-./build-run-dev  # Release-Dev image
+./build-run-layered      # Release multi-arch image
+./build-run-dev-layered  # Release-Dev multi-arch image
+```
+
+The live deployment uses `EmbeddingProvider=api`, so the image excludes the
+large ONNX `model.onnx` weights by default. The tokenizer and config files stay
+in the image because `AutoTokenizer` needs them. For a local ONNX embedding
+build, run:
+
+```bash
+INCLUDE_EMBEDDING_MODEL=true ./build-run-layered
 ```
 
 The scripts invoke tests but currently do not fail the publish if tests fail; run `dotnet test --nologo` as a separate release check.
