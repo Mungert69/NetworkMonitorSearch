@@ -713,6 +713,8 @@ namespace NetworkMonitor.Search.Services
                             neighborWindow: request.NeighborWindow,
                             filterDocId: request.FilterDocId,
                             filterChunkId: request.FilterChunkId,
+                            filterContentType: request.FilterContentType,
+                            filterRecordType: request.FilterRecordType,
                             filterSourceFile: request.FilterSourceFile,
                             filterSectionPath: request.FilterSectionPath,
                             filterPageStart: request.FilterPageStart,

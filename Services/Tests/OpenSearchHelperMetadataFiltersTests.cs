@@ -11,6 +11,8 @@ public class OpenSearchHelperMetadataFiltersTests
     private static object InvokeBuildMetadataFilters(
         string? filterDocId = null,
         string? filterChunkId = null,
+        string? filterContentType = null,
+        string? filterRecordType = null,
         string? filterSourceFile = null,
         string? filterSectionPath = null,
         int filterPageStart = 0,
@@ -28,6 +30,8 @@ public class OpenSearchHelperMetadataFiltersTests
         {
             filterDocId,
             filterChunkId,
+            filterContentType,
+            filterRecordType,
             filterSourceFile,
             filterSectionPath,
             filterPageStart,
@@ -46,6 +50,8 @@ public class OpenSearchHelperMetadataFiltersTests
         var filters = InvokeBuildMetadataFilters(
             filterDocId: "doc-abc",
             filterChunkId: "chunk-007",
+            filterContentType: "blog",
+            filterRecordType: "item",
             filterSourceFile: "book.json",
             filterSectionPath: "Part I",
             filterPageStart: 120,
@@ -60,6 +66,10 @@ public class OpenSearchHelperMetadataFiltersTests
         Assert.Contains("\"doc_id.keyword\"", json, StringComparison.Ordinal);
         Assert.Contains("\"chunk_id\"", json, StringComparison.Ordinal);
         Assert.Contains("\"chunk_id.keyword\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"type\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"blog\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"record_type\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"item\"", json, StringComparison.Ordinal);
         Assert.Contains("\"source_file\"", json, StringComparison.Ordinal);
         Assert.Contains("\"source_file.keyword\"", json, StringComparison.Ordinal);
         Assert.Contains("\"section_path\"", json, StringComparison.Ordinal);

@@ -484,6 +484,8 @@ public class OpenSearchHelper
         int neighborWindow = 0,
         string? filterDocId = null,
         string? filterChunkId = null,
+        string? filterContentType = null,
+        string? filterRecordType = null,
         string? filterSourceFile = null,
         string? filterSectionPath = null,
         int filterPageStart = 0,
@@ -517,6 +519,8 @@ public class OpenSearchHelper
                 neighborWindow,
                 filterDocId,
                 filterChunkId,
+                filterContentType,
+                filterRecordType,
                 filterSourceFile,
                 filterSectionPath,
                 filterPageStart,
@@ -540,6 +544,8 @@ public class OpenSearchHelper
         var metadataFilters = BuildMetadataFilters(
             filterDocId,
             filterChunkId,
+            filterContentType,
+            filterRecordType,
             filterSourceFile,
             filterSectionPath,
             filterPageStart,
@@ -902,6 +908,8 @@ public class OpenSearchHelper
         int neighborWindow,
         string? filterDocId,
         string? filterChunkId,
+        string? filterContentType,
+        string? filterRecordType,
         string? filterSourceFile,
         string? filterSectionPath,
         int filterPageStart,
@@ -957,6 +965,8 @@ public class OpenSearchHelper
         var metadataFilters = BuildMetadataFilters(
             filterDocId,
             filterChunkId,
+            filterContentType,
+            filterRecordType,
             filterSourceFile,
             filterSectionPath,
             filterPageStart,
@@ -996,6 +1006,8 @@ public class OpenSearchHelper
     private static List<object> BuildMetadataFilters(
         string? filterDocId,
         string? filterChunkId,
+        string? filterContentType,
+        string? filterRecordType,
         string? filterSourceFile,
         string? filterSectionPath,
         int filterPageStart,
@@ -1009,6 +1021,10 @@ public class OpenSearchHelper
             filters.Add(BuildExactTermFilter("doc_id", filterDocId));
         if (!string.IsNullOrWhiteSpace(filterChunkId))
             filters.Add(BuildExactTermFilter("chunk_id", filterChunkId));
+        if (!string.IsNullOrWhiteSpace(filterContentType))
+            filters.Add(BuildExactTermFilter("type", filterContentType));
+        if (!string.IsNullOrWhiteSpace(filterRecordType))
+            filters.Add(BuildExactTermFilter("record_type", filterRecordType));
         if (!string.IsNullOrWhiteSpace(filterSourceFile))
             filters.Add(BuildExactTermFilter("source_file", filterSourceFile));
         if (!string.IsNullOrWhiteSpace(filterSectionPath))
