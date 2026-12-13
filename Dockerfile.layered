@@ -34,16 +34,21 @@ RUN set -eux; \
     openssl version; \
     openssl list -signature-algorithms | grep -q 'ML-DSA-65'
 
-RUN groupadd --gid 1654 app \
- && useradd --uid 1654 --gid 1654 --create-home --shell /usr/sbin/nologin app
+RUN groupadd --gid 1654 nmgroup \
+ && useradd --uid 1654 --gid nmgroup --create-home --shell /usr/sbin/nologin nmuser
 
 # Search model and content assets are large and rarely change.  Copy them before
 # dependency payloads so a package change cannot invalidate this 1.2 GB layer.
-COPY --link layers/${TARGETARCH}/content/ ./
-COPY --link layers/${TARGETARCH}/native/ ./
-COPY --link layers/${TARGETARCH}/dependencies/ ./
-COPY --link layers/${TARGETARCH}/networkmonitor/ ./
-COPY --link layers/${TARGETARCH}/networkmonitordata/ ./
-COPY --link layers/${TARGETARCH}/application/ ./
-USER 1654
+COPY --link --chown=1654:1654 layers/${TARGETARCH}/content/ ./
+COPY --link --chown=1654:1654 layers/${TARGETARCH}/native/ ./
+COPY --link --chown=1654:1654 layers/${TARGETARCH}/dependencies/ ./
+COPY --link --chown=1654:1654 layers/${TARGETARCH}/networkmonitor/ ./
+COPY --link --chown=1654:1654 layers/${TARGETARCH}/networkmonitordata/ ./
+COPY --link --chown=1654:1654 layers/${TARGETARCH}/application/ ./
+# The app runs as UID/GID 1654. Keep the payload owned by that user and
+# readable regardless of the build host umask.
+RUN chown 1654:1654 /app \
+ && chmod -R a+rX /app
+
+USER nmuser
 ENTRYPOINT ["dotnet", "NetworkMonitorSearch.dll"]
