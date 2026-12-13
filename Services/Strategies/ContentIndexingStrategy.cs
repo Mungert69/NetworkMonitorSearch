@@ -120,38 +120,50 @@ public sealed class ContentIndexingStrategy : IndexingStrategyBase<ContentRecord
     public override object BuildIndexDocument(object item)
     {
         var record = (ContentRecord)item;
-        return new
+        var document = new Dictionary<string, object?>
         {
-            id = record.Id,
-            doc_id = record.Id,
-            record_type = record.RecordType,
-            type = record.Type,
-            title = record.Title,
-            slug = record.Slug,
-            url = record.Url,
-            section = record.Section,
-            anchor = record.Anchor,
-            summary = record.Summary,
-            body = record.Body,
-            question = record.Question,
-            answer = record.Answer,
-            tags = record.Tags ?? new List<string>(),
-            categories = record.Categories ?? new List<string>(),
-            author = record.Author,
-            published_at = string.IsNullOrWhiteSpace(record.PublishedAt) ? null : record.PublishedAt,
-            last_verified = string.IsNullOrWhiteSpace(record.LastVerified) ? null : record.LastVerified,
-            image = record.Image,
-            featured = record.Featured,
-            tested_with = record.TestedWith,
-            related_ids = record.RelatedIds ?? new List<string>(),
-            source_repo = record.SourceRepo,
-            source_path = record.SourcePath,
-            content_hash = record.ContentHash,
-            title_embedding = record.TitleEmbedding ?? new List<float>(),
-            summary_embedding = record.SummaryEmbedding ?? new List<float>(),
-            body_embedding = record.BodyEmbedding ?? new List<float>(),
-            question_embedding = record.QuestionEmbedding ?? new List<float>()
+            ["id"] = record.Id,
+            ["doc_id"] = record.Id,
+            ["record_type"] = record.RecordType,
+            ["type"] = record.Type,
+            ["title"] = record.Title,
+            ["slug"] = record.Slug,
+            ["url"] = record.Url,
+            ["section"] = record.Section,
+            ["anchor"] = record.Anchor,
+            ["summary"] = record.Summary,
+            ["body"] = record.Body,
+            ["question"] = record.Question,
+            ["answer"] = record.Answer,
+            ["tags"] = record.Tags ?? new List<string>(),
+            ["categories"] = record.Categories ?? new List<string>(),
+            ["author"] = record.Author,
+            ["image"] = record.Image,
+            ["featured"] = record.Featured,
+            ["tested_with"] = record.TestedWith,
+            ["related_ids"] = record.RelatedIds ?? new List<string>(),
+            ["source_repo"] = record.SourceRepo,
+            ["source_path"] = record.SourcePath,
+            ["content_hash"] = record.ContentHash
         };
+
+        if (!string.IsNullOrWhiteSpace(record.PublishedAt))
+            document["published_at"] = record.PublishedAt;
+        if (!string.IsNullOrWhiteSpace(record.LastVerified))
+            document["last_verified"] = record.LastVerified;
+
+        // Omit empty vectors. OpenSearch rejects an empty knn_vector as a
+        // zero-dimension vector. Each record type only populates its lane.
+        if (record.TitleEmbedding is { Count: > 0 })
+            document["title_embedding"] = record.TitleEmbedding;
+        if (record.SummaryEmbedding is { Count: > 0 })
+            document["summary_embedding"] = record.SummaryEmbedding;
+        if (record.BodyEmbedding is { Count: > 0 })
+            document["body_embedding"] = record.BodyEmbedding;
+        if (record.QuestionEmbedding is { Count: > 0 })
+            document["question_embedding"] = record.QuestionEmbedding;
+
+        return document;
     }
 
     public override bool TryHydrateFromDocument(object item, JObject source)
