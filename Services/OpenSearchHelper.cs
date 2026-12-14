@@ -681,7 +681,7 @@ public class OpenSearchHelper
             requestTimeout,
             cancellationToken);
 
-        var lexicalRequestBody = BuildLexicalRequestBody(queryText, candidateSize, metadataFilters);
+        var lexicalRequestBody = BuildLexicalRequestBody(indexName, queryText, candidateSize, metadataFilters);
         var lexicalResponse = await ExecuteSearchAsync(indexName, lexicalRequestBody, requestTimeout, cancellationToken);
 
         var vectorHits = vectorResponse.Hits?.HitsList ?? new List<Hit>();
@@ -704,16 +704,34 @@ public class OpenSearchHelper
         };
     }
 
-    private object BuildLexicalRequestBody(string queryText, int size, List<object> metadataFilters)
+    private object BuildLexicalRequestBody(string indexName, string queryText, int size, List<object> metadataFilters)
     {
-        var lexicalFields = new List<string> { "input^2", "output^2", "summary^1.5" };
-        if (_modelParams.EnableAltQuestionFields)
+        var lexicalFields = new List<string>();
+        if (indexName.Equals("content", StringComparison.OrdinalIgnoreCase))
         {
-            // Fixed decay for alternates. best_fields + tie_breaker=0 prevents additive score inflation
-            // when a chunk has more alternate question fields populated.
-            lexicalFields.Add("alt_question_1^1.3");
-            lexicalFields.Add("alt_question_2^1.2");
-            lexicalFields.Add("alt_question_3^1.1");
+            // The content index uses title/summary/body/question/answer. It has
+            // no input/output fields, so exact terms such as ESP32 must match
+            // the title and body directly.
+            lexicalFields.AddRange(new[]
+            {
+                "title^3",
+                "summary^1.5",
+                "body^1",
+                "question^2",
+                "answer^1"
+            });
+        }
+        else
+        {
+            lexicalFields.AddRange(new[] { "input^2", "output^2", "summary^1.5" });
+            if (_modelParams.EnableAltQuestionFields)
+            {
+                // Fixed decay for alternates. best_fields + tie_breaker=0 prevents additive score inflation
+                // when a chunk has more alternate question fields populated.
+                lexicalFields.Add("alt_question_1^1.3");
+                lexicalFields.Add("alt_question_2^1.2");
+                lexicalFields.Add("alt_question_3^1.1");
+            }
         }
 
         var mustClauses = new List<object>
@@ -977,14 +995,10 @@ public class OpenSearchHelper
         if (metadataFilters.Count == 0)
             return searchResponse;
 
-        var requestBody = new
+        var requestBody = new Dictionary<string, object>
         {
-            size,
-            sort = new object[]
-            {
-                new Dictionary<string, object> { ["chunk_index"] = new { order = "asc" } }
-            },
-            query = new
+            ["size"] = size,
+            ["query"] = new
             {
                 @bool = new
                 {
@@ -992,6 +1006,16 @@ public class OpenSearchHelper
                 }
             }
         };
+
+        // The content index has no chunk_index field. Sorting on it returns a
+        // 400 and makes exact get_content lookups appear empty.
+        if (!indexName.Equals("content", StringComparison.OrdinalIgnoreCase))
+        {
+            requestBody["sort"] = new object[]
+            {
+                new Dictionary<string, object> { ["chunk_index"] = new { order = "asc" } }
+            };
+        }
 
         var jsonContent = JsonConvert.SerializeObject(requestBody);
         using var content = new StringContent(jsonContent, Encoding.UTF8, "application/json");
