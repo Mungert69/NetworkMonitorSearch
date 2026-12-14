@@ -627,25 +627,25 @@ public class OpenSearchHelper
         }
         else
         {
+            // Apply the filters inside the kNN query. Post-filtering a top-k
+            // vector result can return zero hits when the global nearest
+            // neighbours are all outside the requested content type.
             queryObj = new
             {
-                @bool = new
+                knn = new Dictionary<string, object>
                 {
-                    must = new object[]
+                    [vectorFieldName] = new
                     {
-                        new
+                        vector = queryEmbedding,
+                        k = size,
+                        filter = new
                         {
-                            knn = new Dictionary<string, object>
+                            @bool = new
                             {
-                                [vectorFieldName] = new
-                                {
-                                    vector = queryEmbedding,
-                                    k = size
-                                }
+                                filter = metadataFilters
                             }
                         }
-                    },
-                    filter = metadataFilters
+                    }
                 }
             };
         }
