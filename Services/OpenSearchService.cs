@@ -25,8 +25,8 @@ namespace NetworkMonitor.Search.Services
         Task<ResultObj> HistoryStoreAsync(HistoryStoreRequest historyStoreRequest);
 
         // New methods for snapshot and bulk index creation
-        Task<ResultObj> CreateSnapshotAsync(string snapshotRepo, string snapshotName, string indices = "documents,mitre,securitybooks");
-        Task<ResultObj> RestoreSnapshotAsync(string snapshotRepo, string snapshotName, string indices = "documents,mitre,securitybooks");
+        Task<ResultObj> CreateSnapshotAsync(string snapshotRepo, string snapshotName, string indices = "content,mitre,securitybooks");
+        Task<ResultObj> RestoreSnapshotAsync(string snapshotRepo, string snapshotName, string indices = "content,mitre,securitybooks");
         Task<ResultObj> CreateIndicesFromDataDirAsync(CreateIndexRequest createIndexRequest);
 
         // Add both overloads for CreateIndexAsync
@@ -107,7 +107,7 @@ namespace NetworkMonitor.Search.Services
             _strategies = new IIndexingStrategy[]
             {
                 new MitreIndexingStrategy(),
-                new DocumentIndexingStrategy(),
+
                 new SecurityBookIndexingStrategy(mlParams.OpenSearchEnableAltQuestionFields),
                 new QuantumBookIndexingStrategy(),
                 new BlogIndexingStrategy(),
@@ -134,7 +134,7 @@ namespace NetworkMonitor.Search.Services
         }
 
         // Create a snapshot for the given indices
-        public async Task<ResultObj> CreateSnapshotAsync(string snapshotRepo, string snapshotName, string indices = "documents,mitre,securitybooks,blogs")
+        public async Task<ResultObj> CreateSnapshotAsync(string snapshotRepo, string snapshotName, string indices = "content,mitre,securitybooks,blogs")
         {
             var result = new ResultObj();
             try

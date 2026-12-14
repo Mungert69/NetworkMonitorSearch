@@ -12,7 +12,7 @@ public class QueryResultFormatterTests
     {
         var request = new QueryIndexRequest
         {
-            IndexName = "documents",
+            IndexName = "content",
             IncludeMetadata = false
         };
         var results = new List<QueryResultObj>
@@ -69,7 +69,7 @@ public class QueryResultFormatterTests
     {
         var request = new QueryIndexRequest
         {
-            IndexName = "documents"
+            IndexName = "content"
         };
 
         var formatted = QueryResultFormatter.Format(request, new List<QueryResultObj>(), "fallback");

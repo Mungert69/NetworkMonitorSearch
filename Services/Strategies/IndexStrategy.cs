@@ -165,101 +165,6 @@ internal static class IdHelper
 }
 
 
-//  ------------------------------------------------------------------------------
-//  Strategy for plain 'Documents'
-public sealed class DocumentIndexingStrategy : IndexingStrategyBase<Document>
-{
-    public override string IndexName => "documents";
-    public string ContentVectorFieldName => "output_embedding";
-    public string QuestionVectorFieldName => "input_embedding";
-
-    public override string GetVectorField(VectorSearchMode mode) => mode switch
-    {
-        VectorSearchMode.question => QuestionVectorFieldName,
-        _ => ContentVectorFieldName
-    };
-    public override IReadOnlyDictionary<string, float> GetDefaultFieldWeights() =>
-        new Dictionary<string, float>
-        {
-            [QuestionVectorFieldName] = 1f,
-            [ContentVectorFieldName] = 1f
-        };
-
-    public override IEnumerable<string> GetFields(object item)
-    {
-        if (item is Document doc)
-            return new[] { doc.Input, doc.Output };
-        return Enumerable.Empty<string>();
-    }
-
-    public override async Task EnsureEmbeddingsAsync(object item, IEmbeddingGenerator generator, int padToTokens)
-    {
-        var sb = (Document)item;
-
-        async Task Ensure(Func<List<float>> get, Action<List<float>> set, string sourceText)
-        {
-            if (get() is { Count: > 0 }) return;
-
-            var emb = await generator.GenerateEmbeddingAsync(sourceText, padToTokens);
-            if (emb.Count == 0)
-                throw new InvalidOperationException($"Failed to generate embedding for '{sourceText}'.");
-            set(emb);
-        }
-
-        await Ensure(() => sb.InputEmbedding, e => sb.InputEmbedding = e, sb.Input);
-        await Ensure(() => sb.OutputEmbedding, e => sb.OutputEmbedding = e, sb.Output);
-    }
-
-    public override string ComputeId(object item) =>
-        IdHelper.Sha256(((Document)item).Output);
-
-    public override object BuildIndexDocument(object item)
-    {
-        var sb = (Document)item;
-        return new
-        {
-            input = sb.Input,
-            output = sb.Output,
-            input_embedding = sb.InputEmbedding,
-            output_embedding = sb.OutputEmbedding
-        };
-    }
-
-    public override bool TryHydrateFromDocument(object item, JObject source)
-    {
-        if (item is not Document doc || source is null) return false;
-
-        var storedInput = source["input"]?.Value<string>() ?? string.Empty;
-        var storedOutput = source["output"]?.Value<string>() ?? string.Empty;
-
-        if (!string.Equals(doc.Input ?? string.Empty, storedInput, StringComparison.Ordinal) ||
-            !string.Equals(doc.Output ?? string.Empty, storedOutput, StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        doc.InputEmbedding = source["input_embedding"]?.ToObject<List<float>>() ?? new List<float>();
-        doc.OutputEmbedding = source["output_embedding"]?.ToObject<List<float>>() ?? new List<float>();
-
-        return doc.InputEmbedding.Count > 0 && doc.OutputEmbedding.Count > 0;
-    }
-
-    public override string GetIndexMapping(int dim) => $@"
-{{
-  ""settings"": {{ ""index"": {{ ""knn"": true }} }},
-  ""mappings"": {{
-    ""properties"": {{
-      ""input""  : {{ ""type"": ""text"" }},
-      ""output"" : {{ ""type"": ""text"" }},
-      ""input_embedding"" :  {{ ""type"": ""knn_vector"", ""dimension"": {dim},
-                               ""method"": {{ ""name"": ""hnsw"", ""space_type"": ""l2"", ""engine"": ""faiss"" }} }},
-      ""output_embedding"" : {{ ""type"": ""knn_vector"", ""dimension"": {dim},
-                               ""method"": {{ ""name"": ""hnsw"", ""space_type"": ""l2"", ""engine"": ""faiss"" }} }}
-    }}
-  }}
-}}";
-}
-
 public sealed class MitreIndexingStrategy : IndexingStrategyBase<Mitre>
 {
     public override string IndexName => "mitre";
@@ -571,14 +476,6 @@ public sealed class SecurityBookIndexingStrategy : MultiVectorBookIndexingStrate
 public sealed class QuantumBookIndexingStrategy : MultiVectorBookIndexingStrategyBase<QuantumBook>
 {
     public override string IndexName => "quantumbooks";
-}
-
-public class Document
-{
-    public string Input { get; set; } = "";
-    public string Output { get; set; } = "";
-    public List<float> InputEmbedding { get; set; } = new();
-    public List<float> OutputEmbedding { get; set; } = new();
 }
 
 public class Mitre
