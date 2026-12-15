@@ -17,6 +17,7 @@ namespace NetworkMonitor.Search.Services
     {
         Task<ResultObj> CreateIndex(CreateIndexRequest createIndexRequest);
         Task<ResultObj> QueryIndex(QueryIndexRequest queryIndexRequest);
+        Task<ResultObj> BlogAuthoringSearch(BlogAuthoringSearchRequest blogAuthoringSearchRequest);
         Task<ResultObj> QueryMemory(MemoryQueryRequest memoryQueryRequest);
         Task<ResultObj> QueryMemoryTurnWindow(MemoryTurnWindowRequest request);
         Task<ResultObj> QueryMemoryTurnRange(MemoryTurnRangeRequest request);
@@ -61,6 +62,13 @@ namespace NetworkMonitor.Search.Services
                 ExchangeName = "queryIndex",
                 FuncName = "queryIndex",
                 MessageTimeout = 60000
+            });
+            _rabbitMQObjs.Add(new RabbitMQObj()
+            {
+                ExchangeName = "blogAuthoringSearch",
+                FuncName = "blogAuthoringSearch",
+                Type = ExchangeType.Direct,
+                MessageTimeout = 120000
             });
             _rabbitMQObjs.Add(new RabbitMQObj()
             {
@@ -127,6 +135,12 @@ namespace NetworkMonitor.Search.Services
                                await RegisterConsumerHandlerAsync(rabbitMQObj, 1, "queryIndex", async (model, ea) =>
                                {
                                    result = await QueryIndex(ConvertToObject<QueryIndexRequest>(model, ea));
+                               });
+                               break;
+                           case "blogAuthoringSearch":
+                               await RegisterConsumerHandlerAsync(rabbitMQObj, 1, "blogAuthoringSearch", async (model, ea) =>
+                               {
+                                   result = await BlogAuthoringSearch(ConvertToObject<BlogAuthoringSearchRequest>(model, ea));
                                });
                                break;
                            case "createSnapshot":
@@ -240,6 +254,35 @@ namespace NetworkMonitor.Search.Services
             {
                 result.Success = false;
                 result.Message += $"Error: Failed to query index. Error was: {e.Message}";
+                _logger.LogError(result.Message);
+            }
+            return result;
+        }
+
+        public async Task<ResultObj> BlogAuthoringSearch(BlogAuthoringSearchRequest? blogAuthoringSearchRequest)
+        {
+            var result = new ResultObj();
+            result.Success = false;
+            result.Message = "MessageAPI: BlogAuthoringSearch: ";
+            if (blogAuthoringSearchRequest == null)
+            {
+                result.Message += "Error: blogAuthoringSearchRequest is null.";
+                return result;
+            }
+            if (!await ValidateLlmHmacAsync(result, "blogAuthoringSearch", blogAuthoringSearchRequest, blogAuthoringSearchRequest.AppID))
+                return result;
+
+            try
+            {
+                var searchResult = await _openSearchService.BlogAuthoringSearchAsync(blogAuthoringSearchRequest);
+                result.Success = searchResult.Success;
+                result.Message += searchResult.Message;
+                _logger.LogInformation(result.Message);
+            }
+            catch (Exception e)
+            {
+                result.Success = false;
+                result.Message += $"Error: Failed blog authoring search. Error was: {e.Message}";
                 _logger.LogError(result.Message);
             }
             return result;

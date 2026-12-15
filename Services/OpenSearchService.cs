@@ -19,6 +19,7 @@ namespace NetworkMonitor.Search.Services
     {
         Task Init();
         Task<ResultObj> QueryIndexAsync(QueryIndexRequest queryIndexRequest);
+        Task<ResultObj> BlogAuthoringSearchAsync(BlogAuthoringSearchRequest blogAuthoringSearchRequest);
         Task<ResultObj> QueryMemoryAsync(MemoryQueryRequest memoryQueryRequest);
         Task<ResultObj> QueryMemoryTurnWindowAsync(MemoryTurnWindowRequest memoryTurnWindowRequest);
         Task<ResultObj> QueryMemoryTurnRangeAsync(MemoryTurnRangeRequest memoryTurnRangeRequest);
@@ -785,6 +786,95 @@ namespace NetworkMonitor.Search.Services
                     targetUri);
             }
 
+            return result;
+        }
+
+        public async Task<ResultObj> BlogAuthoringSearchAsync(BlogAuthoringSearchRequest? blogAuthoringSearchRequest)
+        {
+            var result = new ResultObj { Success = false, Message = "MessageAPI: BlogAuthoringSearchAsync: " };
+            if (blogAuthoringSearchRequest == null)
+            {
+                result.Message += "Error: blogAuthoringSearchRequest is null.";
+                return result;
+            }
+
+            var request = blogAuthoringSearchRequest;
+            var response = new BlogAuthoringSearchResult
+            {
+                MessageID = request.MessageID,
+                AppID = string.IsNullOrWhiteSpace(request.AppID) ? "data" : request.AppID,
+                Operation = request.Operation ?? ""
+            };
+
+            try
+            {
+                var operation = (request.Operation ?? "").Trim().ToLowerInvariant();
+                if (string.IsNullOrWhiteSpace(operation)) operation = BlogAuthoringSearchOperations.Search;
+                response.Operation = operation;
+
+                if (string.Equals(operation, BlogAuthoringSearchOperations.Search, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (string.IsNullOrWhiteSpace(request.QueryText))
+                        throw new ArgumentException("QueryText is required for an authoring search.");
+                    var (padToTokens, _) = LoadIndexMaxTokens("content");
+                    int useMaxTokens = padToTokens ?? _minTokenLengthCap;
+                    var hits = await _openSearchHelper.SearchContentForAuthoringAsync(
+                        request.QueryText,
+                        request.TopK > 0 ? request.TopK : 10,
+                        useMaxTokens,
+                        string.IsNullOrWhiteSpace(request.ContentType) ? null : request.ContentType,
+                        ResolveQueryTimeout("content"),
+                        CancellationToken.None);
+                    response.Results = hits;
+                    response.Success = true;
+                    response.Message = $"Authoring search returned {hits.Count} candidate(s) from the content index.";
+                }
+                else if (string.Equals(operation, BlogAuthoringSearchOperations.Snapshot, StringComparison.OrdinalIgnoreCase))
+                {
+                    var records = await _openSearchHelper.GetContentAuthoringRecordsAsync(
+                        ResolveQueryTimeout("content"),
+                        CancellationToken.None);
+                    response.Records = records;
+                    response.Success = true;
+                    response.Message = $"Authoring snapshot returned {records.Count} content record(s) from the content index.";
+                }
+                else
+                {
+                    response.Success = false;
+                    response.Message = $"Unsupported blog authoring search operation '{request.Operation}'.";
+                }
+            }
+            catch (Exception ex)
+            {
+                response.Success = false;
+                response.Message = $"Blog authoring search failed for operation '{request.Operation}': {ex.GetType().Name}: {ex.Message}";
+                _logger.LogError(ex,
+                    "MessageAPI: BlogAuthoringSearchAsync failed for operation {Operation} messageId {MessageId}",
+                    request.Operation,
+                    request.MessageID);
+            }
+
+            var responseExchange = string.IsNullOrWhiteSpace(request.ResponseExchange)
+                ? "blogAuthoringSearchResult"
+                : request.ResponseExchange;
+            try
+            {
+                if (string.IsNullOrEmpty(request.RoutingKey))
+                    await _rabbitRepo.PublishAsync<BlogAuthoringSearchResult>(responseExchange, response);
+                else
+                    await _rabbitRepo.PublishAsync<BlogAuthoringSearchResult>(responseExchange, response, request.RoutingKey);
+                result.Success = response.Success;
+                result.Message += response.Message + $" Published response payload for message '{request.MessageID}'.";
+            }
+            catch (Exception ex)
+            {
+                result.Success = false;
+                result.Message += $"Error publishing blog authoring search response: {ex.GetType().Name}: {ex.Message}";
+                _logger.LogError(ex,
+                    "MessageAPI: BlogAuthoringSearchAsync failed publishing response for operation {Operation} messageId {MessageId}",
+                    request.Operation,
+                    request.MessageID);
+            }
             return result;
         }
 

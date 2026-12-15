@@ -592,6 +592,286 @@ public class OpenSearchHelper
         return searchResponse;
     }
 
+    /// <summary>
+    /// Authoring-only content search. This is deliberately separate from the
+    /// shared queryIndex contract: it returns true cosine similarity and the
+    /// candidate fields needed by blog authoring without changing existing
+    /// search responses or scores.
+    /// </summary>
+    public async Task<List<BlogAuthoringSearchHit>> SearchContentForAuthoringAsync(
+        string queryText,
+        int topK,
+        int padToTokens,
+        string? contentType = null,
+        TimeSpan? requestTimeout = null,
+        CancellationToken cancellationToken = default)
+    {
+        const string indexName = "content";
+        int requested = topK > 0 ? Math.Clamp(topK, 1, 100) : 10;
+        if (string.IsNullOrWhiteSpace(queryText))
+            throw new ArgumentException("Query text is required for authoring search.", nameof(queryText));
+
+        var queryEmbedding = await GenerateEmbeddingAsync(queryText, padToTokens);
+        if (queryEmbedding.Count == 0)
+            throw new Exception("Failed to generate query embedding.");
+
+        var strategy = StrategyForIndex(indexName);
+        string vectorFieldName = strategy.GetVectorField(VectorSearchMode.summary);
+        var metadataFilters = BuildMetadataFilters(
+            null, null, contentType, null, null, null, 0, 0, 0, 0);
+        int candidateSize = Math.Clamp(Math.Max(requested * 3, 20), requested, 100);
+
+        var vectorResponse = await SearchVectorOnlyAsync(
+            indexName,
+            vectorFieldName,
+            queryEmbedding,
+            candidateSize,
+            metadataFilters,
+            requestTimeout,
+            cancellationToken);
+        var lexicalRequestBody = BuildAuthoringLexicalRequestBody(indexName, queryText, candidateSize, metadataFilters);
+        var lexicalResponse = await ExecuteSearchAsync(indexName, lexicalRequestBody, requestTimeout, cancellationToken);
+
+        var merged = new Dictionary<string, Hit>(StringComparer.OrdinalIgnoreCase);
+        foreach (var hit in (vectorResponse.Hits?.HitsList ?? new List<Hit>())
+                     .Concat(lexicalResponse.Hits?.HitsList ?? new List<Hit>()))
+        {
+            var key = BuildHitKey(hit);
+            if (!merged.ContainsKey(key))
+                merged[key] = hit;
+        }
+
+        var vectorFields = new[]
+        {
+            vectorFieldName,
+            "summary_embedding",
+            "title_embedding",
+            "body_embedding",
+            "question_embedding"
+        }.Where(field => !string.IsNullOrWhiteSpace(field)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+        var results = new List<BlogAuthoringSearchHit>(merged.Count);
+        foreach (var hit in merged.Values)
+        {
+            double cosine = 0;
+            var source = hit.Source?.ExtensionData;
+            if (source != null)
+            {
+                foreach (var field in vectorFields)
+                {
+                    if (!source.TryGetValue(field, out var token) || token == null || token.Type != JTokenType.Array)
+                        continue;
+                    try
+                    {
+                        var stored = token.ToObject<List<float>>();
+                        var similarity = ComputeCosineSimilarity(queryEmbedding, stored);
+                        if (similarity.HasValue)
+                            cosine = Math.Clamp(similarity.Value, 0.0, 1.0);
+                        break;
+                    }
+                    catch
+                    {
+                        // Ignore malformed embedding arrays; this hit simply keeps score 0.
+                    }
+                }
+            }
+
+            string id = GetSourceString(hit, "id");
+            if (string.IsNullOrWhiteSpace(id)) id = hit.Id;
+            string docId = GetSourceString(hit, "doc_id");
+            if (string.IsNullOrWhiteSpace(docId)) docId = id;
+            string summary = GetSourceString(hit, "summary");
+            string body = GetSourceString(hit, "body");
+            results.Add(new BlogAuthoringSearchHit
+            {
+                Id = id,
+                DocId = docId,
+                Type = GetSourceString(hit, "type"),
+                Title = GetSourceString(hit, "title"),
+                Url = GetSourceString(hit, "url"),
+                Summary = summary,
+                Section = GetSourceString(hit, "section"),
+                ChunkText = !string.IsNullOrWhiteSpace(body) ? body : summary,
+                Score = cosine,
+                RelatedIds = GetSourceStringList(hit, "related_ids")
+            });
+        }
+
+        return results
+            .OrderByDescending(hit => hit.Score)
+            .ThenBy(hit => hit.Title, StringComparer.OrdinalIgnoreCase)
+            .Take(requested)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Returns the flat published content records needed by the authoring
+    /// registry. Records come from the Search content index, never by reading
+    /// NetworkMonitorContent files.
+    /// </summary>
+    public async Task<List<BlogAuthoringContentRecord>> GetContentAuthoringRecordsAsync(
+        TimeSpan? requestTimeout = null,
+        CancellationToken cancellationToken = default)
+    {
+        const string indexName = "content";
+        var requestBody = new
+        {
+            size = 5000,
+            _source = new
+            {
+                excludes = new[] { "*_embedding", "content_hash" }
+            },
+            query = new
+            {
+                match_all = new { }
+            }
+        };
+
+        var json = JsonConvert.SerializeObject(requestBody);
+        using var content = new StringContent(json, Encoding.UTF8, "application/json");
+        using var response = await PostWithTimeoutAsync($"/{indexName}/_search", content, requestTimeout, cancellationToken);
+        var responseBody = await response.Content.ReadAsStringAsync();
+        if (!response.IsSuccessStatusCode)
+        {
+            var errorBody = responseBody.Length > 800 ? responseBody[..800] : responseBody;
+            _logger.LogError(
+                "Authoring content snapshot search failed: {StatusCode} {Reason}. Body: {ErrorBody}",
+                (int)response.StatusCode,
+                response.ReasonPhrase,
+                errorBody);
+            throw new Exception($"Authoring content snapshot failed: {response.ReasonPhrase}");
+        }
+
+        var parsed = JsonConvert.DeserializeObject<SearchResponseObj>(responseBody) ?? new SearchResponseObj();
+        var records = new List<BlogAuthoringContentRecord>();
+        foreach (var hit in parsed.Hits?.HitsList ?? new List<Hit>())
+        {
+            var id = GetSourceString(hit, "id");
+            if (string.IsNullOrWhiteSpace(id)) id = hit.Id;
+            records.Add(new BlogAuthoringContentRecord
+            {
+                Id = id,
+                DocId = GetSourceString(hit, "doc_id"),
+                RecordType = GetSourceString(hit, "record_type"),
+                Type = GetSourceString(hit, "type"),
+                Title = GetSourceString(hit, "title"),
+                Slug = GetSourceString(hit, "slug"),
+                Url = GetSourceString(hit, "url"),
+                Section = GetSourceString(hit, "section"),
+                Anchor = GetSourceString(hit, "anchor"),
+                Summary = GetSourceString(hit, "summary"),
+                Body = GetSourceString(hit, "body"),
+                Question = GetSourceString(hit, "question"),
+                Answer = GetSourceString(hit, "answer"),
+                PublishedAt = GetSourceString(hit, "published_at"),
+                LastVerified = GetSourceString(hit, "last_verified"),
+                Tags = GetSourceStringList(hit, "tags"),
+                Categories = GetSourceStringList(hit, "categories"),
+                RelatedIds = GetSourceStringList(hit, "related_ids")
+            });
+        }
+        return records;
+    }
+
+    private object BuildAuthoringLexicalRequestBody(string indexName, string queryText, int size, List<object> metadataFilters)
+    {
+        var lexicalQuery = queryText ?? string.Empty;
+        const int maxChars = 600;
+        if (lexicalQuery.Length > maxChars)
+        {
+            var slice = lexicalQuery[..maxChars];
+            var lastSpace = slice.LastIndexOf(' ');
+            if (lastSpace > maxChars / 2) slice = slice[..lastSpace];
+            lexicalQuery = slice;
+        }
+
+        var mustClauses = new List<object>
+        {
+            new
+            {
+                multi_match = new
+                {
+                    query = lexicalQuery,
+                    fields = new[] { "title^3", "summary^1.5", "body^1", "question^2", "answer^1" },
+                    type = "best_fields",
+                    tie_breaker = 0.0
+                }
+            }
+        };
+
+        if (metadataFilters.Count == 0)
+        {
+            return new
+            {
+                size,
+                query = new
+                {
+                    @bool = new
+                    {
+                        must = mustClauses
+                    }
+                }
+            };
+        }
+        return new
+        {
+            size,
+            query = new
+            {
+                @bool = new
+                {
+                    must = mustClauses,
+                    filter = metadataFilters
+                }
+            }
+        };
+    }
+
+    private static double? ComputeCosineSimilarity(IReadOnlyList<float>? left, IReadOnlyList<float>? right)
+    {
+        if (left == null || right == null || left.Count == 0 || right.Count != left.Count) return null;
+        double dot = 0, normLeft = 0, normRight = 0;
+        for (var i = 0; i < left.Count; i++)
+        {
+            double l = left[i], r = right[i];
+            dot += l * r;
+            normLeft += l * l;
+            normRight += r * r;
+        }
+        if (normLeft <= 0 || normRight <= 0) return null;
+        return dot / (Math.Sqrt(normLeft) * Math.Sqrt(normRight));
+    }
+
+    private static string GetSourceString(Hit hit, string key)
+    {
+        var source = hit.Source?.ExtensionData;
+        if (source == null || !source.TryGetValue(key, out var token) || token == null)
+            return string.Empty;
+        return token.Type == JTokenType.String ? token.Value<string>() ?? string.Empty : token.ToString();
+    }
+
+    private static List<string> GetSourceStringList(Hit hit, string key)
+    {
+        var result = new List<string>();
+        var source = hit.Source?.ExtensionData;
+        if (source == null || !source.TryGetValue(key, out var token) || token == null)
+            return result;
+        if (token.Type == JTokenType.Array)
+        {
+            foreach (var entry in (JArray)token)
+            {
+                var value = entry.Type == JTokenType.String ? entry.Value<string>() : entry.ToString();
+                if (!string.IsNullOrWhiteSpace(value)) result.Add(value!);
+            }
+        }
+        else if (token.Type == JTokenType.String)
+        {
+            var value = token.Value<string>();
+            if (!string.IsNullOrWhiteSpace(value)) result.Add(value!);
+        }
+        return result;
+    }
+
     private bool ShouldUseHybridRerank(string indexName)
     {
         if (!_modelParams.HybridRerankEnabled)
